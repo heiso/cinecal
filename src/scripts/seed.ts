@@ -52,6 +52,12 @@ async function main() {
         address: '7 quai de Loire 75019 Paris',
         website: 'https://www.mk2.com/salle/mk2-quai-seine-quai-loire',
       },
+      {
+        name: 'mk2 Nation',
+        allocineId: 'C0144',
+        address: '133 boulevard Diderot, 75012 Paris',
+        website: 'https://www.mk2.com/salle/mk2-nation',
+      },
     ],
     { onConflict: 'skip' },
   )
