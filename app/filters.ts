@@ -28,4 +28,12 @@ export const CUSTOM_TAG_LABELS: Record<CUSTOM_TAG, string> = {
 
 export const AFTER_WORK_LABEL = 'Hors période de travail'
 
-export const LEAVING_WORK_LABEL = 'En sortant du travail'
+export const STARTS_AROUND_LABEL = 'Commence vers'
+
+/** The time the "Commence vers" input shows until one is picked */
+export const STARTS_AROUND_DEFAULT = '18:00'
+
+/** "HH:MM", as a time input gives it */
+export function isTime(value: string) {
+  return /^([01]\d|2[0-3]):[0-5]\d$/.test(value)
+}

@@ -26,7 +26,7 @@ describe('getFilters', () => {
       showtimeTags: [],
       theaters: [],
       afterWork: false,
-      leavingWork: false,
+      startsAround: null,
       customTags: { NEW_RELEASE: false, NEXT_RELEASE: false, SCRAPED_RECENTLY: false },
       count: 0,
     })
@@ -36,7 +36,7 @@ describe('getFilters', () => {
     expect(
       getFilters(
         request(
-          '?title=creed&date=TODAY&movieTags=1&movieTags=x&showtimeTags=2&theaters=3&theaters=4&customTags=NEW_RELEASE&customTags=NOPE&afterWork=on&leavingWork=on',
+          '?title=creed&date=TODAY&movieTags=1&movieTags=x&showtimeTags=2&theaters=3&theaters=4&customTags=NEW_RELEASE&customTags=NOPE&afterWork=on&startsAround=18:15',
         ),
       ),
     ).toEqual({
@@ -46,7 +46,7 @@ describe('getFilters', () => {
       showtimeTags: [2],
       theaters: [3, 4],
       afterWork: true,
-      leavingWork: true,
+      startsAround: '18:15',
       customTags: { NEW_RELEASE: true, NEXT_RELEASE: false, SCRAPED_RECENTLY: false },
       count: 9,
     })
@@ -54,6 +54,14 @@ describe('getFilters', () => {
 
   it('falls back to the default date filter', () => {
     expect(getFilters(request('?date=YESTERDAY')).date).toBe('DEFAULT')
+  })
+
+  it('ignores a start time that is not HH:MM', () => {
+    for (const value of ['', '24:00', '18:60', '6:00', '18h00', '18:00:00']) {
+      const filters = getFilters(request(`?startsAround=${value}`))
+      expect(filters.startsAround).toBeNull()
+      expect(filters.count).toBe(0)
+    }
   })
 })
 
@@ -94,12 +102,26 @@ describe('getWhereInputs', () => {
     expect(params).toEqual(['2026-11-09T12:00:00.000Z', 'Europe/Paris', 'Europe/Paris'])
   })
 
-  it('keeps weekday showtimes starting from 18:00 to 18:30, in the server time zone', () => {
-    const { sql, params } = movieQuery('?leavingWork=on')
+  it('keeps showtimes starting from the chosen time to 30 minutes after, in the server time zone', () => {
+    const { sql, params } = movieQuery('?startsAround=18:15')
     expect(sql).toContain(
-      `EXTRACT(ISODOW FROM "showtimes"."date" AT TIME ZONE $2) <= 5 AND CAST("showtimes"."date" AT TIME ZONE $3 AS time) BETWEEN '18:00' AND '18:30'`,
+      'CAST("showtimes"."date" AT TIME ZONE $2 AS time) BETWEEN CAST($3 AS time) AND CAST($4 AS time)',
     )
-    expect(params).toEqual(['2026-11-09T12:00:00.000Z', 'Europe/Paris', 'Europe/Paris'])
+    expect(params).toEqual(['2026-11-09T12:00:00.000Z', 'Europe/Paris', '18:15', '18:45'])
+  })
+
+  it('wraps the start time window past midnight', () => {
+    const { sql, params } = movieQuery('?startsAround=23:45')
+    expect(sql).toContain(
+      '(CAST("showtimes"."date" AT TIME ZONE $2 AS time) >= CAST($3 AS time) OR CAST("showtimes"."date" AT TIME ZONE $4 AS time) <= CAST($5 AS time))',
+    )
+    expect(params).toEqual([
+      '2026-11-09T12:00:00.000Z',
+      'Europe/Paris',
+      '23:45',
+      'Europe/Paris',
+      '00:15',
+    ])
   })
 
   it('matches the title literally and case-insensitively', () => {
