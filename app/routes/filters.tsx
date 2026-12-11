@@ -14,7 +14,9 @@ import {
   CUSTOM_TAG_LABELS,
   DATE_FILTER,
   DATE_FILTER_LABELS,
-  LEAVING_WORK_LABEL,
+  isTime,
+  STARTS_AROUND_DEFAULT,
+  STARTS_AROUND_LABEL,
 } from '../filters'
 import { getFilters, getWhereInputs } from '../filters.server'
 import { saveFilters } from '../saved-filters.server'
@@ -77,8 +79,13 @@ function getFormValues(searchParams: URLSearchParams) {
     customTags: searchParams.getAll('customTags'),
     theaters: searchParams.getAll('theaters'),
     afterWork: searchParams.has('afterWork'),
-    leavingWork: searchParams.has('leavingWork'),
+    // "HH:MM" when the "Commence vers" filter is on, empty when it is off
+    startsAround: getTime(searchParams.get('startsAround')),
   }
+}
+
+function getTime(value: string | null) {
+  return value && isTime(value) ? value : ''
 }
 
 type FormValues = ReturnType<typeof getFormValues>
@@ -172,10 +179,16 @@ export default function Filters({ loaderData }: Route.ComponentProps) {
   // https://react.dev/learn/you-might-not-need-an-effect#adjusting-some-state-when-a-prop-changes
   const search = searchParams.toString()
   const [values, setValues] = useState(() => getFormValues(searchParams))
+  // The last "Commence vers" time, shown and reused while the filter is off
+  const [startsAroundTime, setStartsAroundTime] = useState(
+    () => values.startsAround || STARTS_AROUND_DEFAULT,
+  )
   const [previousSearch, setPreviousSearch] = useState(search)
   if (search !== previousSearch) {
+    const nextValues = getFormValues(searchParams)
     setPreviousSearch(search)
-    setValues(getFormValues(searchParams))
+    setValues(nextValues)
+    if (nextValues.startsAround) setStartsAroundTime(nextValues.startsAround)
   }
 
   function setValue<Field extends keyof FormValues>(field: Field, value: FormValues[Field]) {
@@ -187,6 +200,18 @@ export default function Filters({ loaderData }: Route.ComponentProps) {
       ...values,
       [field]: checked ? [...values[field], value] : values[field].filter((item) => item !== value),
     }))
+  }
+
+  // The "Commence vers" checkbox and time input submit the form themselves, with the new
+  // value: the form's own onChange would read the hidden startsAround input before it
+  // re-renders. They stop the change event so the form does not submit a second time.
+  function submitStartsAround(form: HTMLFormElement | null, startsAround: string) {
+    setValue('startsAround', startsAround)
+    if (!form) return
+    const formData = new FormData(form)
+    formData.delete('startsAround')
+    if (startsAround) formData.set('startsAround', startsAround)
+    void submit(formData, { method: 'get', preventScrollReset: true })
   }
 
   return (
@@ -278,14 +303,51 @@ export default function Filters({ loaderData }: Route.ComponentProps) {
             onChange={(event) => setValue('afterWork', event.target.checked)}
             label={AFTER_WORK_LABEL}
           />
-          <Checkbox
-            id="leavingWork"
-            name="leavingWork"
-            value="on"
-            checked={values.leavingWork}
-            onChange={(event) => setValue('leavingWork', event.target.checked)}
-            label={LEAVING_WORK_LABEL}
-          />
+          <li className="mt-4 mb-4">
+            <input
+              id="startsAround"
+              className="peer hidden"
+              type="checkbox"
+              checked={Boolean(values.startsAround)}
+              onChange={(event) => {
+                event.stopPropagation()
+                submitStartsAround(
+                  event.currentTarget.form,
+                  event.currentTarget.checked ? startsAroundTime : '',
+                )
+              }}
+            />
+            <div className="flex flex-row items-center rounded-md border border-white/20 bg-white/10 pr-3 peer-checked:border-primary/20 peer-checked:bg-primary/10 peer-checked:[&_.icon]:bg-primary peer-checked:[&_.icon_svg]:opacity-100">
+              <label
+                className="flex grow cursor-pointer flex-row items-center p-3"
+                htmlFor="startsAround"
+              >
+                <div className="icon rounded-md border border-white/20">
+                  <Icon id="check" width="20px" height="20px" className="fill-white opacity-0" />
+                </div>
+                <div className="label grow pl-3">{STARTS_AROUND_LABEL}</div>
+              </label>
+              <input
+                type="time"
+                aria-label="Heure de début de la séance"
+                className="rounded-md border border-white/20 bg-white/10 px-2 py-1 text-white [color-scheme:dark]"
+                value={values.startsAround || startsAroundTime}
+                onChange={(event) => {
+                  event.stopPropagation()
+                  const time = event.currentTarget.value
+                  // Picking a time turns the filter on, clearing the input turns it off
+                  if (isTime(time)) setStartsAroundTime(time)
+                  submitStartsAround(event.currentTarget.form, isTime(time) ? time : '')
+                }}
+              />
+            </div>
+            <input
+              type="hidden"
+              name="startsAround"
+              value={values.startsAround}
+              disabled={!values.startsAround}
+            />
+          </li>
         </ul>
         <ul>
           {dates.length > 0 &&

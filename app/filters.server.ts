@@ -2,7 +2,7 @@ import { and, type ModelAccessor, type ModelCallbackTools } from '@prisma/orm-po
 import { add, endOfDay, endOfWeek, format, startOfDay, startOfWeek } from 'date-fns'
 import { fr } from 'date-fns/locale'
 import type { Contract } from '../src/prisma/contract.d'
-import { CUSTOM_TAG, DATE_FILTER } from './filters'
+import { CUSTOM_TAG, DATE_FILTER, isTime } from './filters'
 
 type MovieFields = ModelAccessor<Contract, 'Movie', 'public'>
 type ShowtimeFields = ModelAccessor<Contract, 'Showtime', 'public'>
@@ -18,11 +18,30 @@ function afterWork(s: ShowtimeFields, fns: ShowtimeTools['fns']) {
   return fns.or(weekend.returns('pg/bool@1'), evening.returns('pg/bool@1'))
 }
 
-/** A showtime on a weekday that starts from 18:00 to 18:30, to go straight from work */
-function leavingWork(s: ShowtimeFields, fns: ShowtimeTools['fns']) {
-  const weekday = fns.raw`EXTRACT(ISODOW FROM ${s.date} AT TIME ZONE ${timeZone}) <= 5`
-  const startTime = fns.raw`CAST(${s.date} AT TIME ZONE ${timeZone} AS time) BETWEEN '18:00' AND '18:30'`
-  return [weekday.returns('pg/bool@1'), startTime.returns('pg/bool@1')]
+/** How long after the "Commence vers" time a showtime may start */
+const STARTS_AROUND_WINDOW_MINUTES = 30
+
+const MINUTES_IN_A_DAY = 24 * 60
+
+function formatTime(minutes: number) {
+  const hours = Math.floor(minutes / 60) % 24
+  return `${String(hours).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
+}
+
+/**
+ * A showtime that starts from `time` to 30 minutes after it, any day, in the server time zone.
+ * Past midnight, the window wraps: 23:45 keeps showtimes from 23:45 to 00:15.
+ */
+function startsAround(s: ShowtimeFields, fns: ShowtimeTools['fns'], time: string) {
+  // `time` is "HH:MM" (checked by getFilters)
+  const end =
+    Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5)) + STARTS_AROUND_WINDOW_MINUTES
+  const until = formatTime(end)
+  const condition =
+    end < MINUTES_IN_A_DAY
+      ? fns.raw`CAST(${s.date} AT TIME ZONE ${timeZone} AS time) BETWEEN CAST(${time} AS time) AND CAST(${until} AS time)`
+      : fns.raw`(CAST(${s.date} AT TIME ZONE ${timeZone} AS time) >= CAST(${time} AS time) OR CAST(${s.date} AT TIME ZONE ${timeZone} AS time) <= CAST(${until} AS time))`
+  return condition.returns('pg/bool@1')
 }
 
 export type Filters = ReturnType<typeof getFilters>
@@ -54,13 +73,14 @@ export function getFilters(request: Request) {
   const theaters = getIds(search, 'theaters')
   const customTags = search.getAll('customTags').filter(isCustomTag)
   const afterWork = search.has('afterWork')
-  const leavingWork = search.has('leavingWork')
+  const startsAroundParam = search.get('startsAround')
+  const startsAround = startsAroundParam && isTime(startsAroundParam) ? startsAroundParam : null
 
   const count =
     Number(Boolean(title)) +
     Number(date !== DATE_FILTER.DEFAULT) +
     Number(afterWork) +
-    Number(leavingWork) +
+    Number(Boolean(startsAround)) +
     movieTags.length +
     showtimeTags.length +
     theaters.length +
@@ -73,7 +93,7 @@ export function getFilters(request: Request) {
     showtimeTags,
     theaters,
     afterWork,
-    leavingWork,
+    startsAround,
     customTags: Object.fromEntries(
       Object.values(CUSTOM_TAG).map((tag) => [tag, customTags.includes(tag)]),
     ) as Record<CUSTOM_TAG, boolean>,
@@ -116,7 +136,7 @@ export function getWhereInputs(filters: Filters) {
         ? [s.Tags.some((tag) => tag.id.in(filters.showtimeTags))]
         : []),
       ...(filters.afterWork ? [afterWork(s, fns)] : []),
-      ...(filters.leavingWork ? leavingWork(s, fns) : []),
+      ...(filters.startsAround ? [startsAround(s, fns, filters.startsAround)] : []),
     )
 
   const movie = (m: MovieFields) =>
