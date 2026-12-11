@@ -26,6 +26,7 @@ describe('getFilters', () => {
       showtimeTags: [],
       theaters: [],
       afterWork: false,
+      leavingWork: false,
       customTags: { NEW_RELEASE: false, NEXT_RELEASE: false, SCRAPED_RECENTLY: false },
       count: 0,
     })
@@ -35,7 +36,7 @@ describe('getFilters', () => {
     expect(
       getFilters(
         request(
-          '?title=creed&date=TODAY&movieTags=1&movieTags=x&showtimeTags=2&theaters=3&theaters=4&customTags=NEW_RELEASE&customTags=NOPE&afterWork=on',
+          '?title=creed&date=TODAY&movieTags=1&movieTags=x&showtimeTags=2&theaters=3&theaters=4&customTags=NEW_RELEASE&customTags=NOPE&afterWork=on&leavingWork=on',
         ),
       ),
     ).toEqual({
@@ -45,8 +46,9 @@ describe('getFilters', () => {
       showtimeTags: [2],
       theaters: [3, 4],
       afterWork: true,
+      leavingWork: true,
       customTags: { NEW_RELEASE: true, NEXT_RELEASE: false, SCRAPED_RECENTLY: false },
-      count: 8,
+      count: 9,
     })
   })
 
@@ -88,6 +90,14 @@ describe('getWhereInputs', () => {
     const { sql, params } = movieQuery('?afterWork=on')
     expect(sql).toContain(
       '(EXTRACT(ISODOW FROM "showtimes"."date" AT TIME ZONE $2) >= 6 OR EXTRACT(HOUR FROM "showtimes"."date" AT TIME ZONE $3) >= 18)',
+    )
+    expect(params).toEqual(['2026-11-09T12:00:00.000Z', 'Europe/Paris', 'Europe/Paris'])
+  })
+
+  it('keeps weekday showtimes starting from 18:00 to 18:30, in the server time zone', () => {
+    const { sql, params } = movieQuery('?leavingWork=on')
+    expect(sql).toContain(
+      `EXTRACT(ISODOW FROM "showtimes"."date" AT TIME ZONE $2) <= 5 AND CAST("showtimes"."date" AT TIME ZONE $3 AS time) BETWEEN '18:00' AND '18:30'`,
     )
     expect(params).toEqual(['2026-11-09T12:00:00.000Z', 'Europe/Paris', 'Europe/Paris'])
   })

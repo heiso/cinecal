@@ -27,3 +27,5 @@ export const CUSTOM_TAG_LABELS: Record<CUSTOM_TAG, string> = {
 }
 
 export const AFTER_WORK_LABEL = 'Hors période de travail'
+
+export const LEAVING_WORK_LABEL = 'En sortant du travail'

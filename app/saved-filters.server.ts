@@ -21,6 +21,7 @@ function toSearch(filters: Filters) {
   }
   for (const id of filters.theaters) search.append('theaters', String(id))
   if (filters.afterWork) search.set('afterWork', 'on')
+  if (filters.leavingWork) search.set('leavingWork', 'on')
   return search.toString()
 }
 

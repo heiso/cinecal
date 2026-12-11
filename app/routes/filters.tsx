@@ -9,7 +9,13 @@ import {
   useSubmit,
 } from 'react-router'
 import { db } from '../db.server'
-import { AFTER_WORK_LABEL, CUSTOM_TAG_LABELS, DATE_FILTER, DATE_FILTER_LABELS } from '../filters'
+import {
+  AFTER_WORK_LABEL,
+  CUSTOM_TAG_LABELS,
+  DATE_FILTER,
+  DATE_FILTER_LABELS,
+  LEAVING_WORK_LABEL,
+} from '../filters'
 import { getFilters, getWhereInputs } from '../filters.server'
 import { saveFilters } from '../saved-filters.server'
 import { Icon } from '../ui/icon'
@@ -71,6 +77,7 @@ function getFormValues(searchParams: URLSearchParams) {
     customTags: searchParams.getAll('customTags'),
     theaters: searchParams.getAll('theaters'),
     afterWork: searchParams.has('afterWork'),
+    leavingWork: searchParams.has('leavingWork'),
   }
 }
 
@@ -270,6 +277,14 @@ export default function Filters({ loaderData }: Route.ComponentProps) {
             checked={values.afterWork}
             onChange={(event) => setValue('afterWork', event.target.checked)}
             label={AFTER_WORK_LABEL}
+          />
+          <Checkbox
+            id="leavingWork"
+            name="leavingWork"
+            value="on"
+            checked={values.leavingWork}
+            onChange={(event) => setValue('leavingWork', event.target.checked)}
+            label={LEAVING_WORK_LABEL}
           />
         </ul>
         <ul>
