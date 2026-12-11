@@ -18,6 +18,13 @@ function afterWork(s: ShowtimeFields, fns: ShowtimeTools['fns']) {
   return fns.or(weekend.returns('pg/bool@1'), evening.returns('pg/bool@1'))
 }
 
+/** A showtime on a weekday that starts from 18:00 to 18:30, to go straight from work */
+function leavingWork(s: ShowtimeFields, fns: ShowtimeTools['fns']) {
+  const weekday = fns.raw`EXTRACT(ISODOW FROM ${s.date} AT TIME ZONE ${timeZone}) <= 5`
+  const startTime = fns.raw`CAST(${s.date} AT TIME ZONE ${timeZone} AS time) BETWEEN '18:00' AND '18:30'`
+  return [weekday.returns('pg/bool@1'), startTime.returns('pg/bool@1')]
+}
+
 export type Filters = ReturnType<typeof getFilters>
 
 function isDateFilter(value: string): value is DATE_FILTER {
@@ -47,11 +54,13 @@ export function getFilters(request: Request) {
   const theaters = getIds(search, 'theaters')
   const customTags = search.getAll('customTags').filter(isCustomTag)
   const afterWork = search.has('afterWork')
+  const leavingWork = search.has('leavingWork')
 
   const count =
     Number(Boolean(title)) +
     Number(date !== DATE_FILTER.DEFAULT) +
     Number(afterWork) +
+    Number(leavingWork) +
     movieTags.length +
     showtimeTags.length +
     theaters.length +
@@ -64,6 +73,7 @@ export function getFilters(request: Request) {
     showtimeTags,
     theaters,
     afterWork,
+    leavingWork,
     customTags: Object.fromEntries(
       Object.values(CUSTOM_TAG).map((tag) => [tag, customTags.includes(tag)]),
     ) as Record<CUSTOM_TAG, boolean>,
@@ -106,6 +116,7 @@ export function getWhereInputs(filters: Filters) {
         ? [s.Tags.some((tag) => tag.id.in(filters.showtimeTags))]
         : []),
       ...(filters.afterWork ? [afterWork(s, fns)] : []),
+      ...(filters.leavingWork ? leavingWork(s, fns) : []),
     )
 
   const movie = (m: MovieFields) =>
